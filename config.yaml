@@ -1,0 +1,46 @@
+campgrounds:
+  - id: hottarakashi
+    name: "홋타라카시 캠핑장 (ほったらかしキャンプ場)"
+    reservation_url: "https://www3.yadosys.com/reserve/ja/room/calendar/147/ehejfcebejdheigbgihfgpdn/all"
+    plan_calendar_url: "https://www3.yadosys.com/reserve/ja/plan/calendar/147/ehejfcebejdheigbgihfgpdn/all"
+    main_url: "https://hottarakashicamp.com/"
+    sender_keywords:
+      - "yadosys.com"
+      - "hottarakashicamp"
+      - "hottarakashi"
+    campground_keywords:
+      - "ほったらかし"
+      - "hottarakashi"
+      - "ホットラカシ"
+      - "홋타라카시"
+    vacancy_keywords:
+      - "空室お知らせ"
+      - "空室通知"
+      - "空室が出ました"
+      - "空きが出ました"
+      - "空室のご案内"
+      - "キャンセルが出ました"
+      - "빈자리"
+    exclude_keywords:
+      - "登録完了"
+      - "登録を受け付け"
+      - "ご予約ありがとう"
+      - "予約完了"
+      - "キャンセル完了"
+      - "解除完了"
+    site_keywords:
+      - "ダイノジサイト"
+      - "ハナレサイト"
+      - "ぼっちサイト"
+      - "芝サイト"
+      - "頂上サイト"
+      - "横浜サイト"
+      - "兄の小屋"
+      - "弟の小屋"
+      - "おばさんち"
+      - "ジョーの小屋"
+      - "ジョニーの小屋"
+      - "トレタハウス"
+      - "区画サイト"
+    # 특정 날짜만 알림을 받고 싶다면 ["2026-12-20", "2026-12-26"] 형태로 입력 (비어 있으면 모든 날짜 알림)
+    target_dates: []
