@@ -9,7 +9,7 @@
 
 ## 주요 구성
 
-- **`gas/Code.gs` (추천 · 24시간 무인 실행)**: PC가 꺼져 있어도 Google 서버에서 1분마다 Gmail을 감시해 Slack 알림 전송
+- **`gas/Code.gs` (추천 · 24시간 무인 실행)**: PC가 꺼져 있어도 Google 서버에서 1분마다 Gmail을 감시해 Slack 알림 전송 (`CampingBook_Notified` 라벨 및 개별 메시지 ID 기반 중복 방지)
 - **`src/` (로컬 Python 실행)**: Windows PC에서 IMAP(`imaplib`)으로 Gmail을 조회해 일본어 메일 파싱, 중복 방지, Slack Block Kit 알림 전송
 - **`config.yaml`**: 캠핑장별 키워드, 사이트명, 원하는 특정 날짜(`target_dates`) 필터링 설정
 
@@ -33,6 +33,8 @@ PC를 켜두지 않아도 Google 서버에서 1분마다 자동 감시합니다.
    - `SLACK_CHANNEL_ID`: 알림을 받을 Slack 사용자 ID 또는 채널 ID (예: `U01UUJKEJ6Q`)
    - *(선택)* `TARGET_DATES`: 특정 날짜만 받고 싶을 때 `2026-12-20,2026-12-26` 형식으로 입력
 4. 상단 함수 선택에서 **`testSlackNotification`** 선택 후 **실행** (최초 1회 Google 권한 승인 필요) → Slack 테스트 알림 수신 확인
+   - 실제 빈자리 알림 카드와 예약 버튼을 미리 확인하려면 **`testSampleVacancyAlert`**도 실행해 보세요.
+   - 실제 이메일 수신 흐름까지 테스트하려면 본인 Gmail로 제목 `【ほったらかしキャンプ場】空室お知らせ通知`, 본문 `2026年12月20日 ダイノジサイト 空室が出ました` 메일을 보낸 뒤 **`checkCampingVacancyEmails`**를 실행해 확인할 수 있습니다.
 5. 상단 함수 선택에서 **`setupTriggerEveryMinute`** 선택 후 **실행** → 1분 주기 자동 감시 활성화 완료
 
 ---

@@ -9,7 +9,9 @@
  *   - TARGET_DATES     : 특정 날짜만 받고 싶을 때 쉼표로 구분해 입력 (예: 2026-12-20,2026-12-26)
  */
 
-var NOTIFIED_LABEL_NAME = "CampingBook/Notified";
+var NOTIFIED_LABEL_NAME = "CampingBook_Notified";
+var NOTIFIED_IDS_PROPERTY = "NOTIFIED_MESSAGE_IDS";
+var MAX_STORED_MESSAGE_IDS = 200;
 var DEFAULT_RESERVATION_URL =
   "https://www3.yadosys.com/reserve/ja/room/calendar/147/ehejfcebejdheigbgihfgpdn/all";
 
@@ -105,17 +107,49 @@ function testSlackNotification() {
 }
 
 /**
+ * 실제 빈자리 알림 카드(날짜/사이트/예약 버튼 포함) 포맷을 Slack으로 미리 테스트한다.
+ */
+function testSampleVacancyAlert() {
+  var props = getSlackProperties_();
+  var sampleBody =
+    "ほったらかしキャンプ場 空室お知らせサービスをご利用いただきありがとうございます。\n\n" +
+    "ご登録いただいた日程に空室が出ましたのでお知らせいたします。\n" +
+    "宿泊日：2026年12月20日(日)\n" +
+    "対象サイト：ダイノジサイト / ぼっちサイト\n\n" +
+    DEFAULT_RESERVATION_URL;
+
+  var datesInfo = extractDates_(sampleBody);
+  var sites = findMatchedKeywords_(sampleBody.toLowerCase(), SITE_KEYWORDS);
+  var payload = buildVacancySlackPayload_(
+    props.channelId,
+    "【ほったらかしキャンプ場】空室お知らせ通知 (테스트)",
+    new Date(),
+    sampleBody,
+    datesInfo.raw,
+    sites,
+    DEFAULT_RESERVATION_URL
+  );
+  postToSlack_(props.botToken, payload);
+  Logger.log("샘플 빈자리 알림 카드 테스트 전송 완료");
+}
+
+/**
  * 최근 1일 이내 Gmail을 조회하여 신규 빈자리 알림 메일이 있으면 Slack으로 전송한다.
+ * 동일 제목 스레드에 후속 메일이 묶여도 개별 메시지 ID 기준으로 누락 없이 감지한다.
  */
 function checkCampingVacancyEmails() {
   var props = getSlackProperties_();
   var notifiedLabel = getOrCreateLabel_(NOTIFIED_LABEL_NAME);
   var targetDates = parseTargetDates_(props.targetDatesRaw);
+  var notifiedIds = loadNotifiedMessageIds_();
+  var notifiedMap = {};
+  for (var k = 0; k < notifiedIds.length; k++) {
+    notifiedMap[notifiedIds[k]] = true;
+  }
 
-  var query =
-    '(from:yadosys.com OR "ほったらかし" OR "hottarakashi") newer_than:1d -label:' +
-    NOTIFIED_LABEL_NAME;
+  var query = '(from:yadosys.com OR "ほったらかし" OR "hottarakashi") newer_than:1d';
   var threads = GmailApp.search(query, 0, 20);
+  var sentCount = 0;
 
   for (var i = 0; i < threads.length; i++) {
     var thread = threads[i];
@@ -124,6 +158,11 @@ function checkCampingVacancyEmails() {
 
     for (var j = 0; j < messages.length; j++) {
       var msg = messages[j];
+      var msgId = msg.getId();
+      if (notifiedMap[msgId]) {
+        continue;
+      }
+
       var subject = msg.getSubject() || "";
       var sender = msg.getFrom() || "";
       var body = msg.getPlainBody() || "";
@@ -158,13 +197,21 @@ function checkCampingVacancyEmails() {
       );
 
       postToSlack_(props.botToken, payload);
+      notifiedMap[msgId] = true;
+      notifiedIds.push(msgId);
       sentInThread = true;
+      sentCount++;
     }
 
     if (sentInThread) {
       thread.addLabel(notifiedLabel);
     }
   }
+
+  if (sentCount > 0) {
+    saveNotifiedMessageIds_(notifiedIds);
+  }
+  Logger.log("조회 스레드: " + threads.length + "건, 신규 알림 발송: " + sentCount + "건");
 }
 
 function getSlackProperties_() {
@@ -184,6 +231,30 @@ function getSlackProperties_() {
     channelId: channelId,
     targetDatesRaw: targetDatesRaw,
   };
+}
+
+function loadNotifiedMessageIds_() {
+  var raw = PropertiesService.getScriptProperties().getProperty(NOTIFIED_IDS_PROPERTY);
+  if (!raw) {
+    return [];
+  }
+  try {
+    var parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveNotifiedMessageIds_(ids) {
+  var trimmed =
+    ids.length > MAX_STORED_MESSAGE_IDS
+      ? ids.slice(ids.length - MAX_STORED_MESSAGE_IDS)
+      : ids;
+  PropertiesService.getScriptProperties().setProperty(
+    NOTIFIED_IDS_PROPERTY,
+    JSON.stringify(trimmed)
+  );
 }
 
 function getOrCreateLabel_(labelName) {
