@@ -38,7 +38,7 @@ class ParsedEmail:
 
 @dataclass
 class VacancyMatch:
-    """빈자리 메일 매칭 결과."""
+    """캠핑장 메일(빈자리 알림 또는 일반 안내) 매칭 결과."""
 
     rule: CampgroundRule
     email: ParsedEmail
@@ -47,6 +47,7 @@ class VacancyMatch:
     detected_sites: List[str] = field(default_factory=list)
     reservation_url: str = ""
     matched_keywords: List[str] = field(default_factory=list)
+    is_vacancy: bool = True
 
 
 def _decode_bytes(raw: bytes, charset: Optional[str]) -> str:
@@ -181,11 +182,11 @@ def _contains_any(text_lower: str, keywords: Sequence[str]) -> List[str]:
     return [kw for kw in keywords if kw and kw.lower() in text_lower]
 
 
-def match_vacancy(
+def match_campground_email(
     parsed_email: ParsedEmail,
     rules: Iterable[CampgroundRule],
 ) -> Optional[VacancyMatch]:
-    """이메일이 캠핑장 빈자리 알림 조건에 부합하는지 판별한다."""
+    """캠핑장 관련 메일을 판별하고 빈자리 알림 여부(`is_vacancy`)를 함께 반환한다."""
     sender_lower = parsed_email.sender.lower()
     combined = f"{parsed_email.subject}\n{parsed_email.body}"
     combined_lower = combined.lower()
@@ -197,24 +198,19 @@ def match_vacancy(
         if not sender_hits and not camp_hits:
             continue
 
-        # 2) 제외 키워드(등록 완료, 예약 완료 등) 확인
-        if _contains_any(combined_lower, rule.exclude_keywords):
-            continue
-
-        # 3) 빈자리 알림 키워드 확인
+        # 2) 제외 키워드 및 빈자리 알림 키워드 확인
+        excluded = bool(_contains_any(combined_lower, rule.exclude_keywords))
         vacancy_hits = _contains_any(combined_lower, rule.vacancy_keywords)
-        if not vacancy_hits:
-            continue
-
-        # 4) 날짜, 사이트명, 예약 링크 추출
         detected_dates, normalized_dates = _extract_dates(combined)
+
+        date_ok = True
         if rule.target_dates:
             target_set = set(rule.target_dates)
-            if not any(d in target_set for d in normalized_dates):
-                continue
+            date_ok = any(d in target_set for d in normalized_dates)
 
+        is_vacancy = (not excluded) and bool(vacancy_hits) and date_ok
         detected_sites = _contains_any(combined_lower, rule.site_keywords)
-        reservation_url = _extract_reservation_url(combined, rule)
+        reservation_url = _extract_reservation_url(combined, rule) if is_vacancy else ""
 
         return VacancyMatch(
             rule=rule,
@@ -224,9 +220,65 @@ def match_vacancy(
             detected_sites=detected_sites,
             reservation_url=reservation_url,
             matched_keywords=vacancy_hits,
+            is_vacancy=is_vacancy,
         )
 
     return None
+
+
+def match_vacancy(
+    parsed_email: ParsedEmail,
+    rules: Iterable[CampgroundRule],
+) -> Optional[VacancyMatch]:
+    """이메일이 캠핑장 빈자리 알림 조건에 부합하는지 판별한다."""
+    matched = match_campground_email(parsed_email, rules)
+    if matched and matched.is_vacancy:
+        return matched
+    return None
+
+
+_BODY_FOOTER_MARKERS = ("■株式会社通", "〒405-0036")
+_BODY_SKIP_PATTERNS = (
+    "※本メールは",
+    "自動返信メールです",
+    "このメールからのお問合せ",
+    "返信などはできません",
+    "タイムラグが発生",
+    "今後とも、ほったらかし",
+)
+_SEPARATOR_LINE_RE = re.compile(r"^[-_=─━―=*~]{4,}$")
+
+
+def summarize_email_body(body: str, max_chars: int = 700) -> str:
+    """이메일 본문에서 구분선·상용 안내문·하단 서명을 제거해 핵심 내용만 정리한다."""
+    raw = (body or "").strip()
+    if not raw:
+        return ""
+
+    for marker in _BODY_FOOTER_MARKERS:
+        idx = raw.find(marker)
+        if idx != -1:
+            raw = raw[:idx]
+
+    cleaned: List[str] = []
+    for raw_line in raw.splitlines():
+        line = re.sub(r"[ \t]+", " ", raw_line).strip()
+        if not line:
+            if cleaned and cleaned[-1] != "":
+                cleaned.append("")
+            continue
+        if _SEPARATOR_LINE_RE.match(line):
+            continue
+        if any(pat in line for pat in _BODY_SKIP_PATTERNS):
+            continue
+        cleaned.append(line)
+
+    summary = re.sub(r"\n{3,}", "\n\n", "\n".join(cleaned)).strip()
+    if not summary:
+        summary = re.sub(r"\s+", " ", raw).strip()
+    if len(summary) > max_chars:
+        summary = summary[: max(1, max_chars - 3)] + "..."
+    return summary
 
 
 def build_sample_vacancy_email(charset: str = "utf-8") -> bytes:

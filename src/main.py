@@ -13,7 +13,13 @@ from typing import Optional, Sequence
 
 from src.config import AppConfig, load_config
 from src.imap_client import ImapMailClient
-from src.mail_parser import build_sample_vacancy_email, match_vacancy, parse_raw_email
+from src.mail_parser import (
+    build_sample_vacancy_email,
+    match_campground_email,
+    match_vacancy,
+    parse_raw_email,
+    summarize_email_body,
+)
 from src.slack_notifier import SlackNotifier
 from src.state_store import StateStore
 
@@ -74,13 +80,14 @@ def run_once(
         if store.is_notified(key):
             continue
 
-        matched = match_vacancy(parsed, cfg.campgrounds)
+        matched = match_campground_email(parsed, cfg.campgrounds)
         if not matched:
             continue
 
         if dry_run:
             logger.info(
-                "[DRY-RUN] 빈자리 메일 감지: %s | 날짜=%s | 사이트=%s",
+                "[DRY-RUN] 캠핑장 메일 감지(빈자리=%s): %s | 날짜=%s | 사이트=%s",
+                matched.is_vacancy,
                 matched.email.subject,
                 matched.detected_dates,
                 matched.detected_sites,
@@ -88,22 +95,30 @@ def run_once(
             sent_count += 1
             continue
 
-        notifier.send_vacancy_alert(matched)
+        translated_subject = notifier.translate_subject(matched.email.subject)
+        raw_summary = summarize_email_body(matched.email.body)
+        body_summary = notifier.translate_text(raw_summary) if raw_summary else ""
+        notifier.send_email_alert(
+            matched,
+            translated_subject=translated_subject,
+            body_summary=body_summary,
+        )
         store.mark_notified(
             key,
             {
                 "campground_id": matched.rule.id,
+                "is_vacancy": matched.is_vacancy,
                 "subject": matched.email.subject,
+                "translated_subject": translated_subject,
                 "dates": matched.detected_dates,
                 "sites": matched.detected_sites,
             },
         )
         sent_count += 1
         logger.info(
-            "Slack 알림 발송 완료: %s | 날짜=%s | 사이트=%s",
-            matched.email.subject,
-            matched.detected_dates,
-            matched.detected_sites,
+            "Slack 알림 발송 완료(빈자리=%s): %s",
+            matched.is_vacancy,
+            translated_subject,
         )
 
     return sent_count
